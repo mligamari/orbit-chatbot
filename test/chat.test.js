@@ -122,3 +122,44 @@ test("times out slow Groq responses with 504", { timeout: 40000 }, async () => {
   assert.equal(res.statusCode, 504);
   assert.ok(Date.now() - t0 < 27000);
 });
+
+test("preflight from the personal website gets CORS headers", async () => {
+  const res = mockRes();
+  await handler({ method: "OPTIONS", headers: { origin: "https://mligamari.github.io" } }, res);
+  assert.equal(res.statusCode, 204);
+  assert.equal(res.headers["access-control-allow-origin"], "https://mligamari.github.io");
+  assert.match(res.headers["access-control-allow-methods"], /POST/);
+  assert.equal(res.headers["access-control-allow-headers"], "Content-Type");
+  assert.equal(calls.length, 0);
+});
+
+test("POST from the personal website returns the reply with CORS headers", async () => {
+  stubGroq(200, { choices: [{ message: { content: "Hi" } }] });
+  const res = mockRes();
+  await handler({ method: "POST", headers: { origin: "https://mligamari.github.io" }, body: { messages: [{ role: "user", content: "hi" }] } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers["access-control-allow-origin"], "https://mligamari.github.io");
+});
+
+test("other origins get no CORS headers and a refused preflight", async () => {
+  const res = mockRes();
+  await handler({ method: "OPTIONS", headers: { origin: "https://evil.example" } }, res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.headers["access-control-allow-origin"], undefined);
+  const res2 = mockRes();
+  stubGroq(200, { choices: [{ message: { content: "Hi" } }] });
+  await handler({ method: "POST", headers: { origin: "https://evil.example" }, body: { messages: [{ role: "user", content: "hi" }] } }, res2);
+  assert.equal(res2.headers["access-control-allow-origin"], undefined);
+});
+
+test("ALLOWED_ORIGINS adds origins", async () => {
+  process.env.ALLOWED_ORIGINS = "http://localhost:8000, https://example.org/";
+  try {
+    const res = mockRes();
+    await handler({ method: "OPTIONS", headers: { origin: "https://example.org" } }, res);
+    assert.equal(res.statusCode, 204);
+    assert.equal(res.headers["access-control-allow-origin"], "https://example.org");
+  } finally {
+    delete process.env.ALLOWED_ORIGINS;
+  }
+});
