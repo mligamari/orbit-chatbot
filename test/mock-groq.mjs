@@ -10,6 +10,34 @@ globalThis.fetch = async (url, opts) => {
   if (/fail/i.test(last)) {
     return new Response(JSON.stringify({ error: { message: "mock failure" } }), { status: 500 });
   }
+  if (body.response_format) return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(decisionReply(last)) } }] }));
   const content = `**Mock reply** to: ${last}\n\nI received ${body.messages.length - 1} conversation messages using model \`${body.model}\`.\n\n- point one\n- point two\n\n\`\`\`js\nconsole.log("hi");\n\`\`\``;
   return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
 };
+
+// Canned answers for the decision room (api/decision.js).
+function decisionReply(user) {
+  const { company, change, finance_results: f } = JSON.parse(user);
+  if (f) {
+    return {
+      tension: { title: "Faster delivery wins customers but costs more per order", explanation: "Product wants speed because customers forget to plan ahead. Finance and supply chain see each faster order costing more than it earns." },
+      verdict: f.added_profit_per_month > 0 ? "go" : "test_first",
+      summary: `Mock recommendation for ${company}. Payback: ${f.payback}.`,
+      reasons: ["Product's case depends on customers staying longer, which nobody has measured yet.", "Supply chain can serve one city without a new warehouse."],
+      first_step: "Offer it in one city for eight weeks and compare how many customers reorder.",
+      would_change: ["Customers stay long enough to cover the extra cost.", "A carrier offers a lower rate."],
+    };
+  }
+  const view = (stance, headline, points, needs) => ({ stance, headline, points, needs });
+  return {
+    views: {
+      product: view("support", "Customers who forget to plan ahead would finally have an option.", ["Busy households decide on dinner late in the week.", `This change (${change}) removes the main reason they skip.`], "Proof that speed is why customers leave."),
+      supply_chain: view("concerned", "Stock has to sit closer to customers.", ["Fresh ingredients need more local cold storage.", "Carriers charge more for next-day service."], "A carrier quote for one region."),
+      operations: view("concerned", "A later order cutoff squeezes the packing shift.", ["Packing would move into the evening.", "Forecasts have to be updated daily."], "A trial of the evening shift."),
+      finance: view("oppose", "Each faster order may cost more than it brings in.", ["Delivery is the biggest added cost.", "The fee may not cover it."], "Evidence that customers stay longer."),
+    },
+    unit: "order",
+    numbers: { units_per_month: 10000, added_revenue_per_unit: 3, added_cost_per_unit: 4, added_fixed_cost_per_month: 5000, upfront_cost: 60000 },
+    assumptions: ["One metro area takes part at first.", "Customers pay a small fee for faster delivery."],
+  };
+}
