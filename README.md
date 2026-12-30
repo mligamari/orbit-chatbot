@@ -20,6 +20,9 @@ test/                Endpoint tests and a Groq mock for local UI testing
 | -------------- | -------- | ------------------------- |
 | `GROQ_API_KEY` | yes      | none                      |
 | `GROQ_MODEL`   | no       | `llama-3.3-70b-versatile` |
+| `ALLOWED_ORIGINS` | no    | none (https://mligamari.github.io is always allowed) |
+
+`ALLOWED_ORIGINS` lists other websites, comma-separated, whose pages may call `/api/chat` from the browser (CORS). The Chatbot tab on https://mligamari.github.io/mligamari/ uses this endpoint, so that origin is built in.
 
 Never put the key in browser code or commit it. `.env*` files are git-ignored (except `.env.example`).
 

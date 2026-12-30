@@ -13,6 +13,32 @@ const MAX_BODY_BYTES = 200 * 1024;
 const MAX_OUTPUT_TOKENS = 1024;
 const UPSTREAM_TIMEOUT_MS = 25000;
 
+// Other sites whose pages may call this endpoint from the browser. Michael's personal
+// website (GitHub Pages) hosts the chat on its own Chatbot tab. Add more, comma-separated,
+// with the ALLOWED_ORIGINS environment variable. Origins not listed get no CORS headers,
+// so browsers block their pages from reading replies.
+const DEFAULT_ALLOWED_ORIGINS = ["https://mligamari.github.io"];
+
+export function allowedOrigins() {
+  const extra = (process.env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((o) => o.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+  return new Set([...DEFAULT_ALLOWED_ORIGINS, ...extra]);
+}
+
+// Adds CORS headers when the request comes from an allowed origin. Returns true if it did.
+function applyCors(req, res) {
+  res.setHeader("Vary", "Origin");
+  const origin = req.headers && req.headers.origin;
+  if (!origin || !allowedOrigins().has(origin)) return false;
+  res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Max-Age", "600");
+  return true;
+}
+
 const SYSTEM_PROMPT = [
   "You are Orbit, a friendly, capable general-purpose AI assistant.",
   "Help with questions on any topic, writing and editing, brainstorming, explaining concepts, and follow-up questions.",
@@ -85,8 +111,14 @@ export function prepareMessages(input) {
 }
 
 export default async function handler(req, res) {
+  const cors = applyCors(req, res);
+  if (req.method === "OPTIONS") {
+    // Browser preflight. Allowed origins get the CORS headers set above.
+    res.statusCode = cors ? 204 : 403;
+    return res.end();
+  }
   if (req.method !== "POST") {
-    res.setHeader("Allow", "POST");
+    res.setHeader("Allow", "POST, OPTIONS");
     return send(res, 405, { error: "Use POST." });
   }
 
