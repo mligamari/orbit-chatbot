@@ -21,6 +21,7 @@ test/                Endpoint tests and a Groq mock for local UI testing
 | -------------- | -------- | ------------------------- |
 | `GROQ_API_KEY` | yes      | none                      |
 | `GROQ_MODEL`   | no       | `llama-3.3-70b-versatile` |
+| `GROQ_DECISION_MODEL` | no | `openai/gpt-oss-120b` (the Decision room; `GROQ_MODEL` answers if it is busy) |
 | `ALLOWED_ORIGINS` | no    | none (https://mligamari.github.io is always allowed) |
 
 `ALLOWED_ORIGINS` lists other websites, comma-separated, whose pages may call `/api/chat` from the browser (CORS). The Chatbot tab on https://mligamari.github.io/mligamari/ uses this endpoint, so that origin is built in.

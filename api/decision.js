@@ -12,6 +12,8 @@ import { applyCors, send, readJsonBody } from "./chat.js";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const DEFAULT_MODEL = "llama-3.3-70b-versatile";
+// The larger open model estimates costs far better. If it is busy or unavailable, the chat's model answers.
+const DECISION_MODEL = "openai/gpt-oss-120b";
 const UPSTREAM_TIMEOUT_MS = 25000; // for the whole request, including a retry
 const MAX_OUTPUT_TOKENS = 3500;
 
@@ -60,7 +62,6 @@ const VIEW = obj({ stance: { type: "string", enum: STANCES }, headline: str, poi
 const num = { type: "number" };
 
 const ANALYZE_SCHEMA = obj({
-  views: obj(Object.fromEntries(FUNCTIONS.map((f) => [f, VIEW]))),
   unit: str,
   units_per_month: num,
   added_revenue_per_unit: num,
@@ -68,6 +69,7 @@ const ANALYZE_SCHEMA = obj({
     name: str, step: { type: "string", enum: STEPS }, per: { type: "string", enum: PER }, quantity: num, measure: str, unit_cost: num,
   }) },
   assumptions: { type: "array", items: str },
+  views: obj(Object.fromEntries(FUNCTIONS.map((f) => [f, VIEW]))),
 });
 const RECOMMEND_SCHEMA = obj({
   tension: obj({ title: str, explanation: str }),
@@ -104,13 +106,16 @@ const ANALYZE_PROMPT = [
   "You prepare a product review of one proposed improvement to an existing product, which can be a physical product, software or a service. Four functions speak: product, supply_chain, operations and finance. Keep to this product and this improvement. Do not suggest other products, new businesses or company strategy.",
   "Each speaks for its own responsibilities, disagrees where it really would, and names a concrete detail of this change.",
   "product: which users want this, what problem it solves for them and how it changes the way they use the product. supply_chain: what must be sourced, stocked, moved or contracted; for software or services, vendors, infrastructure and capacity. operations: which processes, people and systems change and where it gets stuck. finance: what drives cost and revenue and the main money risk. Do not state dollar amounts in any view, because the visitor can change the numbers.",
-  "For each: stance is support, concerned or oppose. headline is one plain sentence of at most 10 words that a busy reader gets at a glance. points is 2 or 3 short sentences. needs is the one thing this function needs before it agrees.",
-  "unit is the singular noun that revenue and cost are counted in, such as order or subscriber.",
-  "All amounts are rough starting assumptions in US dollars for the improvement only, not the whole product or company, sized as a realistic first rollout. Do not tune them to look good. units_per_month: how many units the change affects each month. added_revenue_per_unit: the extra revenue per unit compared with today.",
-  "components is the supply chain team's cost breakdown: 4 to 6 lines specific to this product and this change, naming its real materials, parts, tools or services. Use only the steps this product really goes through and skip the rest: software usually has no make line. step is where the cost arises: design (design and R&D), source (materials, parts, licenses and vendors), make (production and assembly), store (warehousing, or cloud hosting for software), deliver (shipping, or rollout and payment fees for software), support (returns, service, security and upkeep).",
-  "per is unit for a cost of each extra unit, month for a fixed monthly cost, once for a one-time cost before launch. quantity is how much is needed per unit, per month or once. measure is the singular name of what quantity counts, such as kg, box, work day or license. unit_cost is dollars for one measure. Never multiply them yourself.",
-  "For a physical product, list the actual materials or parts as separate lines. For software, count salaries as work days in design with a daily cost, assume existing computers are already paid for, and include hosting and any outside services. Do not list the same cost twice. Include at least one line with per once.",
-  "assumptions is 2 or 3 short sentences. The first says where the extra revenue would come from, such as more customers, a higher price or fewer cancellations. The others say what else the numbers assume.",
+  "For each: stance is support, concerned or oppose. headline is one plain, complete sentence of at most 10 words that names something specific to this improvement and ends with a period. points is 2 or 3 short sentences. needs is the one thing this function needs before it agrees.",
+  "First work out the numbers, then write views that fit them.",
+  "The numbers cover only what is DIFFERENT from today's product, in US dollars, for a realistic first rollout by a mid-sized maker. Never count what the product already costs, such as its existing parts, labor, packaging or shipping. If a better part replaces an old one, count only the price difference.",
+  "unit is what is sold, as a singular noun: a pair, box or bottle for goods, a paying subscriber for software. units_per_month is how many of them get the improvement each month. added_revenue_per_unit is how much more each one brings in than today, from a higher price or customers who would otherwise leave.",
+  "components is the supply chain team's cost breakdown: 4 to 6 lines specific to this product and this improvement, naming its real materials, parts, tools or services. Use only the steps this product really goes through and skip the rest: software usually has no make line. step is where the cost arises: design (design and R&D), source (materials, parts, licenses and vendors), make (production and assembly), store (warehousing, or cloud hosting for software), deliver (shipping, or rollout and payment fees for software), support (returns, service, security and upkeep).",
+  "per is once for a cost paid one time before launch, unit for a cost of every single unit sold, month for a fixed monthly total. Design work, engineering, tooling, testing and certification are always once. quantity is how much is needed: per unit for unit lines, in total for month and once lines. measure is the singular name of what quantity counts, such as cell, work day or license. unit_cost is dollars for one measure. Never multiply them yourself.",
+  "Design work is people times working days: a small feature takes about 60 to 150 work days, a hardware redesign 150 to 400, at 400 to 700 dollars a day. For software, assume existing computers are already paid for, and include hosting and any outside services.",
+  "Example of the right scale, for heated seats in an e-bike, unit bike, 2000 a month, 45 more revenue each: design, once, 180 work days at 550. make, once, 1 tooling set at 40000. source, unit, 1 heating pad at 9. source, unit, 1 wiring kit at 4. make, unit, 0.1 labor hours at 30. support, unit, 0.03 warranty repairs at 60. Follow its scale and logic, not its numbers.",
+  "Check before you answer: would a sensible maker pay this per unit? Some improvements earn money and some do not. Let the numbers fall where they really would.",
+  "assumptions is 2 short, complete sentences. The first says where the extra revenue would come from, such as more customers, a higher price or fewer cancellations. The other says what else the numbers assume.",
   COMMON,
 ].join(" ");
 
@@ -118,7 +123,7 @@ const RECOMMEND_PROMPT = [
   "You chair a product review of one proposed improvement to an existing product. Judge only whether and how to build this improvement. You get each function's view and finance results that were already calculated.",
   "Never recalculate or contradict the finance results. If they show the change loses money or never pays back, do not answer go unless a stated reason clearly outweighs that.",
   "tension: the single most important conflict between two or more functions, with a title of at most 10 words and an explanation of 2 short sentences that names the functions.",
-  "verdict is go, test_first or no_go. summary is the recommendation in one plain sentence of at most 18 words. reasons is 2 or 3 short sentences that weigh the functions against each other.",
+  "verdict is go, test_first or no_go. summary is the recommendation in one plain, complete sentence of at most 18 words. It says what to do about this improvement and the main reason, naming the product or part involved. Never write phrases like under current assumptions or not financially viable. reasons is 2 or 3 short sentences that weigh the functions against each other.",
   "first_step is one short sentence: the smallest useful next action, including what to measure. would_change is 2 or 3 conditions that would change the verdict.",
   COMMON,
 ].join(" ");
@@ -161,6 +166,17 @@ export function cleanComponents(input) {
     .sort((x, y) => STEPS.indexOf(x.step) - STEPS.indexOf(y.step));
   return out.length ? out : null;
 }
+
+// True when the numbers can't be right: free to build, or costing several times what they bring in.
+// That nearly always means the AI counted the whole product instead of the improvement.
+export function implausible({ components, numbers: n }) {
+  if (components.some((c) => c.step === "design" && c.per !== "once")) return true;
+  if (n.upfront_cost < 1000) return true;
+  const sales = n.units_per_month * n.added_revenue_per_unit;
+  const costs = n.units_per_month * n.added_cost_per_unit + n.added_fixed_cost_per_month;
+  return costs > 4 * Math.max(sales, 0);
+}
+const RETRY_HINT = "A first try was rejected because its numbers could not be right. Count only the extra cost compared with today's product, make all design work a one-time cost with realistic work days, and check the cost per unit against the added revenue.";
 
 function cleanAnalysis(a) {
   const views = cleanViews(a && a.views);
@@ -244,6 +260,7 @@ async function askOnce({ apiKey, model, system, user, name, schema, strict, sign
     console.error("Groq error", upstream.status, (data && data.error && data.error.message) || "");
     if (upstream.status === 401 || upstream.status === 403) throw new PublicError(502, "Groq rejected the server's API key. Check GROQ_API_KEY.");
     if (upstream.status === 429) throw new PublicError(429, "Orbit is getting a lot of requests right now. Try again in a minute.");
+    if (upstream.status === 404) throw new PublicError(404, "Orbit's AI model isn't available right now. Please try again later.");
     return null; // Groq answers 400 when the model's output broke the schema
   }
   try {
@@ -253,13 +270,27 @@ async function askOnce({ apiKey, model, system, user, name, schema, strict, sign
   }
 }
 
-// One retry, in the looser JSON mode, if the first answer is unusable.
-async function ask(options, clean) {
-  const strictFirst = options.model.startsWith("openai/gpt-oss"); // strict schemas need these models
-  for (const strict of [strictFirst, false]) {
-    const result = clean(await askOnce({ ...options, strict }));
-    if (result) return result;
+// One retry, in the looser JSON mode, if the first answer is unusable. An answer that is complete
+// but looks wrong (see implausible) also gets one retry, and is kept if the retry is no better.
+async function ask({ fallback, ...options }, clean, looksWrong = () => false) {
+  let kept = null, { model } = options;
+  for (const last of [false, true]) {
+    const strict = model.startsWith("openai/gpt-oss") && (!last || !!kept); // strict schemas need these models
+    const attempt = { ...options, strict, system: kept ? `${options.system} ${RETRY_HINT}` : options.system };
+    let raw;
+    try {
+      raw = await askOnce({ ...attempt, model });
+    } catch (err) {
+      if (kept) return kept;
+      if (!(err instanceof PublicError) || ![404, 429].includes(err.status) || !fallback || fallback === model) throw err;
+      model = fallback;
+      raw = await askOnce({ ...attempt, model, strict: model.startsWith("openai/gpt-oss") });
+    }
+    const result = clean(raw);
+    if (result && !looksWrong(result)) return result;
+    kept = result || kept;
   }
+  if (kept) return kept;
   throw new PublicError(502, "Orbit's answer came back incomplete. Please try again.");
 }
 
@@ -313,8 +344,9 @@ export default async function handler(req, res) {
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-  const model = (process.env.GROQ_MODEL || "").trim() || DEFAULT_MODEL;
-  const common = { apiKey, model, signal: controller.signal };
+  const fallback = (process.env.GROQ_MODEL || "").trim() || DEFAULT_MODEL;
+  const model = (process.env.GROQ_DECISION_MODEL || "").trim() || DECISION_MODEL;
+  const common = { apiKey, model, fallback, signal: controller.signal };
 
   try {
     if (holdingsStep) {
@@ -323,7 +355,7 @@ export default async function handler(req, res) {
     }
     if (body.step === "analyze") {
       const user = JSON.stringify({ product, change });
-      return send(res, 200, await ask({ ...common, system: ANALYZE_PROMPT, user, name: "analysis", schema: ANALYZE_SCHEMA }, cleanAnalysis));
+      return send(res, 200, await ask({ ...common, system: ANALYZE_PROMPT, user, name: "analysis", schema: ANALYZE_SCHEMA }, cleanAnalysis, implausible));
     }
     if (body.step === "recommend") {
       const views = cleanViews(body.views);

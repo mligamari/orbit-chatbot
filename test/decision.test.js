@@ -40,7 +40,7 @@ async function call(body, extra = {}) {
 const ask = { step: "analyze", product: "A meal-kit box", change: "Next-day delivery" };
 
 beforeEach(() => { calls = []; process.env.GROQ_API_KEY = "k"; process.env.GROQ_MODEL = "openai/gpt-oss-20b"; });
-afterEach(() => { globalThis.fetch = realFetch; delete process.env.GROQ_MODEL; });
+afterEach(() => { globalThis.fetch = realFetch; delete process.env.GROQ_MODEL; delete process.env.GROQ_DECISION_MODEL; });
 
 test("finance: a profitable change", () => {
   const f = finance({ units_per_month: 1000, added_revenue_per_unit: 10, added_cost_per_unit: 6, added_fixed_cost_per_month: 1000, upfront_cost: 9000 });
@@ -57,6 +57,8 @@ test("analyze returns all four views and uses a strict schema", async () => {
   groq(ANALYSIS);
   const r = await call(ask);
   assert.equal(r.status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].model, "openai/gpt-oss-120b");
   assert.deepEqual(Object.keys(r.json.views), FUNCTIONS);
   assert.deepEqual(r.json.numbers, NUMBERS); // code adds up the breakdown
   assert.deepEqual(r.json.components.map((c) => c.step), ["design", "source", "store", "deliver"]);
@@ -64,7 +66,7 @@ test("analyze returns all four views and uses a strict schema", async () => {
   assert.equal(calls[0].reasoning_effort, "low");
 });
 test("other models get plain JSON mode", async () => {
-  process.env.GROQ_MODEL = "llama-3.3-70b-versatile";
+  process.env.GROQ_DECISION_MODEL = "llama-3.3-70b-versatile";
   groq(ANALYSIS);
   assert.equal((await call(ask)).status, 200);
   assert.equal(calls[0].response_format.type, "json_object");
@@ -79,10 +81,10 @@ test("an unusable answer is retried once, then reported", async () => {
   assert.equal((await call(ask)).status, 502);
   assert.equal(calls.length, 2);
 });
-test("rate limits are not retried", async () => {
+test("a rate limit on both models is reported", async () => {
   groq({ status: 429 });
   assert.equal((await call(ask)).status, 429);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 test("recommend gives the AI results calculated by code", async () => {
   groq(REC);
@@ -134,4 +136,27 @@ test("cost lines with impossible values are dropped", async () => {
   const bad = [{ quantity: -1 }, { unit_cost: null }, { step: "magic" }, { per: "week" }, { name: "" }].map((x) => ({ ...ANALYSIS.components[0], ...x }));
   groq({ ...ANALYSIS, components: [...bad, ...ANALYSIS.components] });
   assert.equal((await call(ask)).json.components.length, 4);
+});
+
+test("a busy or missing model falls back to the chat's model", async () => {
+  for (const status of [429, 404]) {
+    calls = [];
+    groq({ status }, ANALYSIS);
+    assert.equal((await call(ask)).status, 200);
+    assert.deepEqual(calls.map((c) => c.model), ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]);
+  }
+});
+test("numbers that can't be right are tried again once", async () => {
+  const swap = (i, x) => ({ ...ANALYSIS, components: ANALYSIS.components.map((c, j) => (j === i ? { ...c, ...x } : c)) });
+  // whole product counted, salaries charged per order, one day of design
+  for (const wrong of [swap(0, { unit_cost: 40 }), swap(3, { per: "unit" }), swap(3, { quantity: 1 })]) {
+    calls = [];
+    groq(wrong, ANALYSIS);
+    assert.deepEqual((await call(ask)).json.numbers, NUMBERS);
+    assert.equal(calls.length, 2);
+    assert.match(calls[1].messages[0].content, /first try was rejected/);
+  }
+  calls = [];
+  groq(swap(0, { unit_cost: 40 }), { status: 429 }); // a failed second try keeps the first answer
+  assert.equal((await call(ask)).status, 200);
 });
