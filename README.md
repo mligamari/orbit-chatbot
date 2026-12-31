@@ -29,10 +29,12 @@ Never put the key in browser code or commit it. `.env*` files are git-ignored (e
 
 ## Decision room
 
-`POST /api/decision` works through one business decision in two steps:
+`POST /api/decision` works through one business decision in steps:
 
-1. `{"step": "analyze", "company": "...", "change": "..."}` returns how product, supply chain, operations and finance each see it, plus starting numbers labeled as assumptions.
-2. `{"step": "recommend", "company", "change", "views", "numbers", "unit"}` returns where the functions conflict and one recommendation.
+1. `{"step": "analyze", "company": "...", "change": "..."}` returns how product, supply chain, operations and finance each see it, plus a cost breakdown by supply chain step (amount needed x cost each), all labeled as assumptions.
+2. `{"step": "recommend", "company", "change", "views", "components", "numbers", "unit"}` returns where the functions conflict and one recommendation.
+
+A third step, `{"step": "holdings", "query": "..."}`, turns a typed note about stocks to sell into table rows for the page's funding step. It only copies: numbers that aren't in the note are dropped, so the AI can't make up a share price.
 
 The AI never does arithmetic. Plain code calculates profit, payback and break-even, and the AI is given the results. AI answers are checked before they're returned, with one retry. Structured output is strictest on `openai/gpt-oss-20b` and `openai/gpt-oss-120b`; other models use plain JSON mode.
 

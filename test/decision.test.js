@@ -1,17 +1,25 @@
 // Tests for api/decision.js with Groq stubbed out (no real key or network).
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import handler, { finance, FUNCTIONS } from "../api/decision.js";
+import handler, { finance, numbersIn, FUNCTIONS } from "../api/decision.js";
 
 const realFetch = globalThis.fetch;
 let calls;
 const view = (stance) => ({ stance, headline: "Headline.", points: ["One.", "Two."], needs: "Something." });
-export const ANALYSIS = {
+const ANALYSIS = {
   views: { product: view("support"), supply_chain: view("concerned"), operations: view("concerned"), finance: view("oppose") },
   unit: "order",
-  numbers: { units_per_month: 10000, added_revenue_per_unit: 3, added_cost_per_unit: 4, added_fixed_cost_per_month: 5000, upfront_cost: 60000 },
+  units_per_month: 10000,
+  added_revenue_per_unit: 3,
+  components: [
+    { name: "Courier", step: "deliver", per: "unit", quantity: 1, measure: "drop-off", unit_cost: 3.5 },
+    { name: "Insulated box", step: "source", per: "unit", quantity: 2, measure: "liner", unit_cost: 0.25 },
+    { name: "Cold storage", step: "store", per: "month", quantity: 200, measure: "square foot", unit_cost: 25 },
+    { name: "Order system changes", step: "design", per: "once", quantity: 100, measure: "work day", unit_cost: 600 },
+  ],
   assumptions: ["A.", "B."],
 };
+const NUMBERS = { units_per_month: 10000, added_revenue_per_unit: 3, added_cost_per_unit: 4, added_fixed_cost_per_month: 5000, upfront_cost: 60000 };
 const REC = {
   tension: { title: "Speed or margin", explanation: "Product and finance disagree." }, verdict: "test_first", summary: "Test it.",
   reasons: ["R1."], first_step: "One city.", would_change: ["C1."],
@@ -39,7 +47,7 @@ test("finance: a profitable change", () => {
   assert.deepEqual(f, { marginPerUnit: 4, monthlyNet: 3000, firstYearNet: 27000, paybackMonths: 3, breakEvenUnits: 250 });
 });
 test("finance: a losing change never pays back or breaks even", () => {
-  const f = finance(ANALYSIS.numbers);
+  const f = finance(NUMBERS);
   assert.equal(f.monthlyNet, -15000);
   assert.equal(f.firstYearNet, -240000);
   assert.equal(f.paybackMonths, null);
@@ -50,6 +58,8 @@ test("analyze returns all four views and uses a strict schema", async () => {
   const r = await call(ask);
   assert.equal(r.status, 200);
   assert.deepEqual(Object.keys(r.json.views), FUNCTIONS);
+  assert.deepEqual(r.json.numbers, NUMBERS); // code adds up the breakdown
+  assert.deepEqual(r.json.components.map((c) => c.step), ["design", "source", "store", "deliver"]);
   assert.equal(calls[0].response_format.json_schema.strict, true);
   assert.equal(calls[0].reasoning_effort, "low");
 });
@@ -76,7 +86,7 @@ test("rate limits are not retried", async () => {
 });
 test("recommend gives the AI results calculated by code", async () => {
   groq(REC);
-  const r = await call({ ...ask, step: "recommend", views: ANALYSIS.views, numbers: ANALYSIS.numbers, unit: "order" });
+  const r = await call({ ...ask, step: "recommend", views: ANALYSIS.views, numbers: NUMBERS, unit: "order" });
   assert.equal(r.json.verdict, "test_first");
   const sent = JSON.parse(calls[0].messages[1].content).finance_results;
   assert.equal(sent.added_profit_per_month, -15000);
@@ -85,8 +95,8 @@ test("recommend gives the AI results calculated by code", async () => {
 test("bad input is refused without calling the AI", async () => {
   groq(ANALYSIS);
   for (const b of [{}, null, { ...ask, company: " " }, { ...ask, change: "x".repeat(301) }, { ...ask, step: "other" },
-    { ...ask, step: "recommend", views: ANALYSIS.views, numbers: { ...ANALYSIS.numbers, upfront_cost: -1 } },
-    { ...ask, step: "recommend", views: {}, numbers: ANALYSIS.numbers }]) {
+    { ...ask, step: "recommend", views: ANALYSIS.views, numbers: { ...NUMBERS, upfront_cost: -1 } },
+    { ...ask, step: "recommend", views: {}, numbers: NUMBERS }]) {
     assert.equal((await call(b)).status, 400);
   }
   assert.equal(calls.length, 0);
@@ -95,4 +105,33 @@ test("CORS: only the website's origin is allowed", async () => {
   const ok = await call(null, { method: "OPTIONS", headers: { origin: "https://mligamari.github.io" } });
   assert.equal(ok.status, 204);
   assert.equal((await call(null, { method: "OPTIONS", headers: { origin: "https://evil.example" } })).status, 403);
+});
+
+test("numbersIn reads commas, k and million", () => {
+  assert.deepEqual([...numbersIn("Raise $60,000 or 1.5 million from 400 shares at 12.50, 5k more")], [60000, 1.5, 1500000, 400, 12.5, 5, 5000]);
+});
+test("holdings keeps typed numbers and drops ones the AI made up", async () => {
+  groq({ budget: 60000, holdings: [
+    { ticker: "$acme", shares: 400, cost: null, price: 187.42, view: "expensive" },
+    { ticker: "ACME", shares: 1, cost: 1, price: 1, view: "fair" },
+    { ticker: "<b>", shares: 400, cost: null, price: null, view: "fair" },
+    { ticker: "BOLT", shares: null, cost: null, price: null, view: "cheap" },
+  ] });
+  const r = await call({ step: "holdings", query: "Raise $60k from 400 shares of ACME, a bubble, and BOLT, which is cheap" });
+  assert.deepEqual(r.json, { budget: 60000, holdings: [
+    { ticker: "ACME", shares: 400, cost: null, price: null, view: "expensive" },
+    { ticker: "BOLT", shares: null, cost: null, price: null, view: "cheap" },
+  ] });
+});
+test("holdings needs a short note and no company", async () => {
+  groq({ budget: null, holdings: [] });
+  assert.equal((await call({ step: "holdings", query: "" })).status, 400);
+  assert.equal((await call({ step: "holdings", query: "x".repeat(601) })).status, 400);
+  assert.equal((await call({ step: "holdings", query: "hello" })).status, 200);
+});
+
+test("cost lines with impossible values are dropped", async () => {
+  const bad = [{ quantity: -1 }, { unit_cost: null }, { step: "magic" }, { per: "week" }, { name: "" }].map((x) => ({ ...ANALYSIS.components[0], ...x }));
+  groq({ ...ANALYSIS, components: [...bad, ...ANALYSIS.components] });
+  assert.equal((await call(ask)).json.components.length, 4);
 });

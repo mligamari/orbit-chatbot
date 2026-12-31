@@ -17,7 +17,13 @@ globalThis.fetch = async (url, opts) => {
 
 // Canned answers for the decision room (api/decision.js).
 function decisionReply(user) {
-  const { company, change, finance_results: f } = JSON.parse(user);
+  const { note, company, change, finance_results: f } = JSON.parse(user);
+  if (note) {
+    return { budget: null, holdings: [
+      { ticker: "ACME", shares: 400, cost: 60, price: 999, view: "expensive" },
+      { ticker: "BOLT", shares: null, cost: null, price: null, view: "cheap" },
+    ] };
+  }
   if (f) {
     return {
       tension: { title: "Faster delivery wins customers but costs more per order", explanation: "Product wants speed because customers forget to plan ahead. Finance and supply chain see each faster order costing more than it earns." },
@@ -37,7 +43,16 @@ function decisionReply(user) {
       finance: view("oppose", "Each faster order may cost more than it brings in.", ["Delivery is the biggest added cost.", "The fee may not cover it."], "Evidence that customers stay longer."),
     },
     unit: "order",
-    numbers: { units_per_month: 10000, added_revenue_per_unit: 3, added_cost_per_unit: 4, added_fixed_cost_per_month: 5000, upfront_cost: 60000 },
+    units_per_month: 10000,
+    added_revenue_per_unit: 3,
+    components: [
+      { name: "Order system changes", step: "design", per: "once", quantity: 60, measure: "work day", unit_cost: 600 },
+      { name: "Insulated box liner", step: "source", per: "unit", quantity: 2, measure: "liner", unit_cost: 0.25 },
+      { name: "Packing line equipment", step: "make", per: "once", quantity: 2, measure: "station", unit_cost: 12000 },
+      { name: "Local cold storage", step: "store", per: "month", quantity: 200, measure: "square foot", unit_cost: 25 },
+      { name: "Next-day courier surcharge", step: "deliver", per: "unit", quantity: 1, measure: "drop-off", unit_cost: 3.4 },
+      { name: "Late-delivery credits", step: "support", per: "unit", quantity: 0.02, measure: "credit", unit_cost: 5 },
+    ],
     assumptions: ["One metro area takes part at first.", "Customers pay a small fee for faster delivery."],
   };
 }
