@@ -28,7 +28,7 @@ export function allowedOrigins() {
 }
 
 // Adds CORS headers when the request comes from an allowed origin. Returns true if it did.
-function applyCors(req, res) {
+export function applyCors(req, res) {
   res.setHeader("Vary", "Origin");
   const origin = req.headers && req.headers.origin;
   if (!origin || !allowedOrigins().has(origin)) return false;
@@ -48,14 +48,14 @@ const SYSTEM_PROMPT = [
   "You may use simple Markdown: short paragraphs, bullet lists, **bold**, `inline code` and fenced code blocks.",
 ].join(" ");
 
-function send(res, status, payload) {
+export function send(res, status, payload) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   res.end(JSON.stringify(payload));
 }
 
-async function readJsonBody(req) {
+export async function readJsonBody(req) {
   // Vercel parses JSON bodies for us; fall back to reading the stream elsewhere.
   if (req.body !== undefined) {
     if (typeof req.body === "string") return JSON.parse(req.body);
