@@ -6,7 +6,7 @@ A general-purpose AI chatbot powered by [Groq](https://groq.com). Plain HTML, CS
 
 ```
 api/chat.js          Server endpoint: validates input, trims history, calls Groq
-api/decision.js      Decision room: four function views, then a recommendation (used by Michael's website)
+api/plan.js          Product planner: cost estimate, then which stock to sell (used by Michael's website)
 public/index.html    The page
 public/styles.css    Styles (dark/light themes, responsive layout)
 public/app.js        Chat logic in the browser
@@ -21,22 +21,21 @@ test/                Endpoint tests and a Groq mock for local UI testing
 | -------------- | -------- | ------------------------- |
 | `GROQ_API_KEY` | yes      | none                      |
 | `GROQ_MODEL`   | no       | `llama-3.3-70b-versatile` |
+| `GROQ_PLAN_MODEL` | no    | `openai/gpt-oss-120b` (the product planner; `GROQ_MODEL` answers if it is busy) |
 | `ALLOWED_ORIGINS` | no    | none (https://mligamari.github.io is always allowed) |
 
 `ALLOWED_ORIGINS` lists other websites, comma-separated, whose pages may call `/api/chat` from the browser (CORS). The Chatbot tab on https://mligamari.github.io/mligamari/ uses this endpoint, so that origin is built in.
 
 Never put the key in browser code or commit it. `.env*` files are git-ignored (except `.env.example`).
 
-## Decision room
+## Product planner
 
-`POST /api/decision` works through one business decision in steps:
+`POST /api/plan` has two steps:
 
-1. `{"step": "analyze", "product": "...", "change": "..."}` returns how product, supply chain, operations and finance each see it, plus a cost breakdown by supply chain step (amount needed x cost each), all labeled as assumptions.
-2. `{"step": "recommend", "product", "change", "views", "components", "numbers", "unit"}` returns where the functions conflict and one recommendation.
+1. `{"step": "estimate", "product": "...", "change": "..."}` returns the work and purchases an improvement needs. The AI estimates the days and the part prices. The cost of a day of work comes from `RATES` in `api/plan.js`: the median US wage for that job plus benefits, both from the Bureau of Labor Statistics.
+2. `{"step": "finance", "product", "change", "plans"}` takes two or three ways to sell stock, already calculated by the page, and returns the one the AI recommends with a short reason.
 
-A third step, `{"step": "holdings", "query": "..."}`, turns a typed note about stocks to sell into table rows for the page's funding step. It only copies: numbers that aren't in the note are dropped, so the AI can't make up a share price.
-
-The AI never does arithmetic. Plain code calculates profit, payback and break-even, and the AI is given the results. AI answers are checked before they're returned, with one retry. Structured output is strictest on `openai/gpt-oss-20b` and `openai/gpt-oss-120b`; other models use plain JSON mode.
+The AI never does arithmetic. Its answers are checked before they're returned, with one retry. Structured output is strictest on `openai/gpt-oss-20b` and `openai/gpt-oss-120b`; other models use plain JSON mode.
 
 ## Run locally (Node 18+)
 

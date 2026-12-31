@@ -10,7 +10,7 @@ const MAX_MESSAGE_CHARS = 4000; // per message
 const MAX_HISTORY_MESSAGES = 20; // most recent turns kept as context
 const MAX_TOTAL_CHARS = 24000; // across all messages sent upstream
 const MAX_BODY_BYTES = 200 * 1024;
-const MAX_OUTPUT_TOKENS = 1024;
+const MAX_OUTPUT_TOKENS = 2048; // gpt-oss models spend some of this on reasoning
 const UPSTREAM_TIMEOUT_MS = 25000;
 
 // Other sites whose pages may call this endpoint from the browser. Michael's personal
@@ -156,6 +156,8 @@ export default async function handler(req, res) {
         messages: [{ role: "system", content: SYSTEM_PROMPT }, ...messages],
         temperature: 0.7,
         max_tokens: MAX_OUTPUT_TOKENS,
+        // Without this, a hard question can use up every token on reasoning and come back empty.
+        ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
       }),
       signal: controller.signal,
     });
