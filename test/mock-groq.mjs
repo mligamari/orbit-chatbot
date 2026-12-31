@@ -28,7 +28,7 @@ function decisionReply(user) {
     return {
       tension: { title: "Faster delivery wins customers but costs more per order", explanation: "Product wants speed because customers forget to plan ahead. Finance and supply chain see each faster order costing more than it earns." },
       verdict: f.added_profit_per_month > 0 ? "go" : "test_first",
-      summary: `Mock recommendation for ${product}. Payback: ${f.payback}.`,
+      summary: "Try it in one city first, because each faster box may cost more than it earns.",
       reasons: ["Product's case depends on customers staying longer, which nobody has measured yet.", "Supply chain can serve one city without a new warehouse."],
       first_step: "Offer it in one city for eight weeks and compare how many customers reorder.",
       would_change: ["Customers stay long enough to cover the extra cost.", "A carrier offers a lower rate."],
