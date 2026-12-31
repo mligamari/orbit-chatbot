@@ -37,7 +37,7 @@ async function call(body, extra = {}) {
   await handler({ method: "POST", headers: {}, body, ...extra }, res);
   return { status: res.statusCode, headers: res.headers, json: res.body ? JSON.parse(res.body) : null };
 }
-const ask = { step: "analyze", company: "A meal-kit company", change: "Next-day delivery" };
+const ask = { step: "analyze", product: "A meal-kit box", change: "Next-day delivery" };
 
 beforeEach(() => { calls = []; process.env.GROQ_API_KEY = "k"; process.env.GROQ_MODEL = "openai/gpt-oss-20b"; });
 afterEach(() => { globalThis.fetch = realFetch; delete process.env.GROQ_MODEL; });
@@ -94,7 +94,7 @@ test("recommend gives the AI results calculated by code", async () => {
 });
 test("bad input is refused without calling the AI", async () => {
   groq(ANALYSIS);
-  for (const b of [{}, null, { ...ask, company: " " }, { ...ask, change: "x".repeat(301) }, { ...ask, step: "other" },
+  for (const b of [{}, null, { ...ask, product: " " }, { ...ask, change: "x".repeat(301) }, { ...ask, step: "other" },
     { ...ask, step: "recommend", views: ANALYSIS.views, numbers: { ...NUMBERS, upfront_cost: -1 } },
     { ...ask, step: "recommend", views: {}, numbers: NUMBERS }]) {
     assert.equal((await call(b)).status, 400);
@@ -123,7 +123,7 @@ test("holdings keeps typed numbers and drops ones the AI made up", async () => {
     { ticker: "BOLT", shares: null, cost: null, price: null, view: "cheap" },
   ] });
 });
-test("holdings needs a short note and no company", async () => {
+test("holdings needs a short note and no product", async () => {
   groq({ budget: null, holdings: [] });
   assert.equal((await call({ step: "holdings", query: "" })).status, 400);
   assert.equal((await call({ step: "holdings", query: "x".repeat(601) })).status, 400);

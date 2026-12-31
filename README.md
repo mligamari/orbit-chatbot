@@ -31,8 +31,8 @@ Never put the key in browser code or commit it. `.env*` files are git-ignored (e
 
 `POST /api/decision` works through one business decision in steps:
 
-1. `{"step": "analyze", "company": "...", "change": "..."}` returns how product, supply chain, operations and finance each see it, plus a cost breakdown by supply chain step (amount needed x cost each), all labeled as assumptions.
-2. `{"step": "recommend", "company", "change", "views", "components", "numbers", "unit"}` returns where the functions conflict and one recommendation.
+1. `{"step": "analyze", "product": "...", "change": "..."}` returns how product, supply chain, operations and finance each see it, plus a cost breakdown by supply chain step (amount needed x cost each), all labeled as assumptions.
+2. `{"step": "recommend", "product", "change", "views", "components", "numbers", "unit"}` returns where the functions conflict and one recommendation.
 
 A third step, `{"step": "holdings", "query": "..."}`, turns a typed note about stocks to sell into table rows for the page's funding step. It only copies: numbers that aren't in the note are dropped, so the AI can't make up a share price.
 

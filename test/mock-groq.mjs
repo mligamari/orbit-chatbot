@@ -17,7 +17,7 @@ globalThis.fetch = async (url, opts) => {
 
 // Canned answers for the decision room (api/decision.js).
 function decisionReply(user) {
-  const { note, company, change, finance_results: f } = JSON.parse(user);
+  const { note, product, change, finance_results: f } = JSON.parse(user);
   if (note) {
     return { budget: null, holdings: [
       { ticker: "ACME", shares: 400, cost: 60, price: 999, view: "expensive" },
@@ -28,7 +28,7 @@ function decisionReply(user) {
     return {
       tension: { title: "Faster delivery wins customers but costs more per order", explanation: "Product wants speed because customers forget to plan ahead. Finance and supply chain see each faster order costing more than it earns." },
       verdict: f.added_profit_per_month > 0 ? "go" : "test_first",
-      summary: `Mock recommendation for ${company}. Payback: ${f.payback}.`,
+      summary: `Mock recommendation for ${product}. Payback: ${f.payback}.`,
       reasons: ["Product's case depends on customers staying longer, which nobody has measured yet.", "Supply chain can serve one city without a new warehouse."],
       first_step: "Offer it in one city for eight weeks and compare how many customers reorder.",
       would_change: ["Customers stay long enough to cover the extra cost.", "A carrier offers a lower rate."],
